@@ -1,3 +1,5 @@
 opencv-python==4.11.0.86
 numpy
 pytest
+streamlit==1.68.0
+Pillow

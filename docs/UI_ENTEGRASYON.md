@@ -1,176 +1,70 @@
-# Arayüz Entegrasyon Rehberi
+# UI Integration Guide
 
-Bu belge, görüntü işleme çekirdeğinin (`src/`) üzerine arayüz kuracak kişi içindir. Çekirdek hiçbir arayüz kütüphanesine bağlı değildir; Streamlit, Gradio veya başka bir araçla aynı şekilde kullanılabilir.
+The image processing core in `src/` is independent of the UI framework. The Streamlit interface lives in `ui/`.
 
-## Kurulum
+## Setup
 
-```bash
+Run from the repository root:
+
+```sh
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-pytest            # tüm testler geçmeli
+python -m pip install -r requirements.txt
+python -m pytest -q
+python -m streamlit run ui/app.py
 ```
 
-Arayüz kütüphanesi seçildiğinde `requirements.txt` dosyasına eklenmeli.
+Declare UI libraries in `requirements.txt`. The point picker uses Streamlit's built-in component API.
 
-## Klasör yapısı
+## Integration flow
 
-| Yol | İçerik |
+1. Add `src/` to Python's import path. The UI inserts the repository's `src/` directory into `sys.path`, and pytest uses `pytest.ini`.
+2. Decode the uploaded image as BGR. Apply `io_utils.resize_to_working_resolution` before displaying it. Its longest side must be at most 800 pixels.
+3. Run `auto_detect.detect_face_points` once per upload. Keep one shared `region_select.FacePoints` dictionary across effect and parameter changes.
+4. Select an effect from `effects.registry.EFFECTS` and ask for missing points using `missing_points` and `POINT_LABELS`. Display detected points with labels and let users replace or remove them. Use `region_select.points_from_clicks` to convert selections into point entries.
+5. Use `(x, y)` coordinates with the origin at the top left and y increasing downward. Map clicks from the displayed image to the working image's pixel coordinates.
+6. Build float sliders from each parameter's `min`, `max`, `step`, and default. Build choice controls from `choices` and the default. Read these values from `spec.params`.
+7. Call `effects.run_effect_safely(spec.fn, image, points, **params)` and display the returned error when applicable. Convert BGR images to RGB for display. For PNG downloads, use `cv2.imencode(".png", result.output)` and download the encoded bytes on success.
+
+## Landmark placement
+
+| Key | Where to click |
 |---|---|
-| `src/io_utils.py` | `resize_to_working_resolution`: görüntüyü çalışma çözünürlüğüne (en uzun kenar ≤ 800 px) indirir |
-| `src/auto_detect.py` | `detect_face_points`: yüz noktalarını otomatik bulur (Haar), bulamadıklarını boş bırakır |
-| `src/region_select.py` | `FacePoints` sözlüğü ve `points_from_clicks` |
-| `src/effects/registry.py` | **Efekt kataloğu**: her efektin adı, fonksiyonu, gerekli noktaları, sürgü aralıkları |
-| `src/effects/__init__.py` | `EffectResult` ve `run_effect_safely` |
-| `src/analysis.py` | Teknik analiz görselleri (kayma ısı haritası, vektörler, interpolasyon karşılaştırması) |
-| `training_samples/` | Geliştirme görselleri |
-| `ui/` | Arayüz kodu buraya |
+| `left_eye`, `right_eye` | The center of each pupil, using the sides of the image |
+| `chin` | The lowest point of the chin bone |
+| `face_left`, `face_right` | The outer edges of facial skin at cheekbone level |
+| `face_top` | The center of the forehead at the hairline |
+| `neck_top` | The center of the neck just below the chin |
+| `neck_bottom` | The center of the neck at shoulder or collar level |
+| `mouth` | The center of the line where the lips meet |
 
-## Temel akış
+| Effect | Required landmarks | Optional landmarks |
+|---|---|---|
+| Giraffe Neck | `neck_top`, `neck_bottom` | `face_left`, `face_right` |
+| Squished Face | `face_top`, `chin`, `face_left`, `face_right` | |
+| Frog Eyes | `chin`, `face_left`, `face_right`, at least one eye | Second eye |
+| Sassy Face | `chin`, `face_left`, `face_right`, at least one eye | Second eye, `mouth` |
 
-```python
-import cv2
-from io_utils import resize_to_working_resolution
-from auto_detect import detect_face_points
-from effects import run_effect_safely
-from effects.registry import EFFECTS, POINT_LABELS, missing_points
+Left and right are the image's sides. If the left eye or left face edge has a greater x coordinate than its right counterpart, swap the points and inform the user.
 
-image = resize_to_working_resolution(cv2.imread(path))     # 1) yükle + küçült
-points = detect_face_points(image)                         # 2) otomatik noktalar
+All four effects support side profiles. Mark only the visible eye for a side profile. Either eye key is valid. The cheekbone-level edges in a profile are the front edge of the face and the edge near the ear. Frog Eyes and Sassy Face use their profile modes with one eye. Sassy Face skips the eyebrow lift in that mode. If the mouth point is absent, Sassy Face estimates it 75% of the way from eye level to the chin. Giraffe Neck uses optional face edges to size the head region.
 
-spec = EFFECTS["sassy"]                                    # 3) efekt seç
-for key in missing_points(spec, points):                   # 4) eksikleri kullanıcıya tıklat
-    print("Tıklayın:", POINT_LABELS.get(key, key))
+Show placement errors from `run_effect_safely`, such as an inverted neck pair, points that are too close together, or face edges too close to the centerline. Keep shared landmarks editable when an effect changes.
 
-params = spec.defaults()                                   # 5) sürgülerden gelen değerler
-result, error = run_effect_safely(spec.fn, image, points, **params)
-if error:
-    ...                                                    # hata mesajını göster, uygulama çökmez
-else:
-    after = result.output                                  # 6) önce: image, sonra: after
-```
+## Results and analysis
 
-`src/` klasörü `PYTHONPATH`'e eklenmeli (testler bunu `pytest.ini` ile yapıyor). Örneğin `ui/app.py` içinde:
+Competition Mode compares all four effects on the same image and landmarks, using each effect's current settings. For the selected effect, use these functions from `analysis`:
 
-```python
-import sys, pathlib
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-```
+- `displacement_heatmap(result.dx, result.dy)`
+- `draw_displacement_vectors(image, result.dx, result.dy)`
+- `compare_interpolation_methods(image, result.dx, result.dy)` for nearest, bilinear, and bicubic interpolation
+- `summarize_effect(result)` for the technique list and displacement statistics
 
-## Uyulması gereken kurallar
+Use `training_samples/` for development. The working resolution keeps landmark detection and previews responsive. Keep automatic detection tied to image loads.
 
-1. **Görüntü, ekranda gösterilmeden ÖNCE `resize_to_working_resolution` ile küçültülmeli.** Kullanıcının tıkladığı koordinatlar ile efektlerin kullandığı koordinatlar aynı piksel uzayında olmalı. Ekranda ayrıca ölçekleme yapılıyorsa (ör. görüntü 400 px genişlikte gösteriliyorsa), tıklama koordinatı çalışma çözünürlüğüne geri çevrilmeli.
-2. **Koordinatlar `(x, y)`**: orijin sol üst köşe, y aşağı doğru artar.
-3. **Renk sırası BGR.** OpenCV görüntüleri BGR'dir; ekranda göstermeden önce `cv2.cvtColor(img, cv2.COLOR_BGR2RGB)` gerekir.
-4. **Efektleri her zaman `run_effect_safely` ile çağırın.** Eksik nokta veya geçersiz değer olduğunda istisna yerine `(None, mesaj)` döner.
-5. **Sürgü aralıkları `registry.py`'den alınmalı**, elle yazılmamalı. Aralıklar test ediliyor (`tests/test_registry.py`): uç değerlerde bile görüntü katlanmıyor.
-6. **Yan profil:** Kurbağa ve Cilveli Yüz tek gözle de çalışır (`any_of_points`). Cilveli Yüz profilde kaş kaldırmayı uygulamaz.
+## Team workflow
 
-## Manuel nokta seçimi
-
-### Hangi efekt hangi noktaları ister
-
-| Nokta | Zürafa | Sıkışmış Yüz | Kurbağa | Cilveli Yüz |
-|---|---|---|---|---|
-| `neck_top` | gerekli | | | |
-| `neck_bottom` | gerekli | | | |
-| `face_top` | | gerekli | | |
-| `chin` | | gerekli | gerekli | gerekli |
-| `face_left`, `face_right` | isteğe bağlı | gerekli | gerekli | gerekli |
-| `left_eye`, `right_eye` | | | en az biri | en az biri |
-| `mouth` | | | | isteğe bağlı |
-
-- **İsteğe bağlı** noktalar sonucu iyileştirir. Zürafa'da `face_left`/`face_right` varsa kafa bloğu bunlara göre genişler. Cilveli Yüz'de `mouth` yoksa ağız, göz ortası ile çene arasındaki eksenin %75'inde varsayılır. Bu isteğe bağlı noktalar `registry.py`'de **yer almıyor**; arayüz bunları ayrıca sunmalı.
-- **"En az biri":** İki göz varsa efekt önden çekim modunda, tek göz varsa yan profil modunda çalışır.
-
-### Her nokta tam olarak nereye tıklanır
-
-| Nokta | Tıklanacak yer |
-|---|---|
-| `left_eye` | **Görüntüde soldaki** gözün göz bebeği (kişinin sağ gözü) |
-| `right_eye` | **Görüntüde sağdaki** gözün göz bebeği |
-| `chin` | Çenenin en alt ucu (çene kemiği, sakal değil) |
-| `face_left` | Görüntüde soldaki yüz kenarı, elmacık kemiği hizasında; **saç ve kulak değil**, yüzün derisinin bittiği yer |
-| `face_right` | Aynı şekilde, görüntüde sağdaki yüz kenarı |
-| `face_top` | Alnın üstü / saç çizgisi, yüzün orta hattında |
-| `neck_top` | Çenenin hemen altında, boynun ortası |
-| `neck_bottom` | Boynun bittiği yer (omuz / yaka hizası), boynun ortası |
-| `mouth` | İki dudağın birleştiği çizginin ortası |
-
-### Sol / sağ kuralı (önemli)
-
-"Sol" ve "sağ" her zaman **görüntüdeki** tarafı ifade eder, kişinin kendi sağı/solu değil:
-
-- `left_eye` ile `face_left`, görüntüde daha **küçük x** değerine sahip olmalı.
-- `right_eye` ile `face_right`, daha **büyük x** değerine sahip olmalı.
-
-Çekirdek bu sırayı şu an **kontrol etmiyor** ve ters girilen noktalar hata vermeden yanlış sonuç üretiyor:
-
-- Gözler ters girilirse Cilveli Yüz kaşı yukarı kaldırmak yerine aşağı indirir ve yanlış gözü kısar.
-- `face_left`/`face_right` ters girilirse Sıkışmış Yüz, Kurbağa ve Cilveli Yüz genişlik hesabını yanlış tarafa uygular.
-
-Bu yüzden arayüz, iki nokta da girildiğinde sol noktanın x değeri sağdakinden büyükse ikisini **otomatik olarak yer değiştirmeli** ya da kullanıcıyı uyarmalı.
-
-### Yan profil
-
-- Yalnızca **görünen göz** tıklanır, görünmeyen göz için nokta girilmez. Görünen göz `left_eye` ya da `right_eye` anahtarıyla girilebilir; efektler hangisi varsa onu kullanır.
-- `face_left` ve `face_right`, elmacık hizasındaki iki dış kenardır. Bunlardan biri kulağın önü (yüzün arkası), diğeri yüzün ön kenarıdır. Sol/sağ kuralı burada da geçerli: görüntüde soldaki kenar `face_left`.
-- Dört efekt de profilde çalışır. Kurbağa ve Cilveli Yüz tek göz görünce ayrı bir profil moduna geçer; Cilveli Yüz bu durumda kaş kaldırmayı uygulamaz. Zürafa ve Sıkışmış Yüz göz noktası istemez.
-
-### Önerilen akış
-
-1. Görüntü yüklenince `detect_face_points` **bir kez** çalıştırılır.
-2. Bulunan noktalar görüntünün üzerinde etiketleriyle gösterilir. **Otomatik noktalar yanlış olabilir**, bu yüzden kullanıcı her noktayı sürükleyip düzeltebilmeli ya da yeniden tıklayabilmeli.
-3. Seçilen efektin eksik noktaları (`missing_points`) teker teker, `POINT_LABELS` etiketiyle istenir. Sırayla tıklama için `region_select.points_from_clicks(ordered_keys, clicks)` kullanılabilir.
-4. Tüm efektler **tek ve ortak** bir `points` sözlüğü kullanır. Efekt değiştirildiğinde sözlük korunur; yalnızca yeni efektin istediği eksik noktalar sorulur.
-5. Bir nokta değiştiğinde efekt yeniden çalıştırılır; otomatik tespit tekrar çalıştırılmaz.
-
-### Geçersiz konumlar
-
-Noktalar eksiksiz olsa da konumları geçersizse efekt `run_effect_safely` üzerinden Türkçe bir hata mesajı döndürür. Arayüz bu mesajı kullanıcıya göstermeli. Örnekler:
-
-- `neck_bottom, neck_top'tan daha aşağıda olmalı` (Zürafa)
-- `face_top ile chin birbirine çok yakın` (Sıkışmış Yüz)
-- `chin göz hizasına çok yakın`
-- `left_eye ile right_eye birbirine çok yakın`
-- `face_left / face_right yüzün orta hattına çok yakın`
-- `mouth noktası çeneye çok yakın` (Cilveli Yüz)
-
-## Efekt kataloğu (`EFFECTS`)
-
-Her `EffectSpec` şunları içerir:
-
-- `key`, `label`: iç ad ve arayüzde gösterilecek Türkçe ad
-- `fn`: efekt fonksiyonu
-- `required_points`: hepsi gerekli noktalar
-- `any_of_points`: en az biri gerekli noktalar (ör. iki gözden biri)
-- `params`: her biri `Param(name, label, kind, default, min, max, step, choices)`
-  - `kind == "float"`: sürgü (`min`, `max`, `step`)
-  - `kind == "choice"`: seçim kutusu (`choices`)
-
-## Teknik analiz için
-
-- `result.techniques`: efektin kullandığı görüntü işleme tekniklerinin Türkçe listesi
-- `analysis.displacement_heatmap(result.dx, result.dy)`: hangi piksellerin ne kadar kaydığı
-- `analysis.draw_displacement_vectors(image, result.dx, result.dy)`: kayma okları
-- `analysis.compare_interpolation_methods(image, result.dx, result.dy)`: nearest / bilinear / bicubic karşılaştırması
-- `analysis.summarize_effect(result)`: kısa metin özeti
-
-## Dışa aktarma
-
-```python
-ok, png = cv2.imencode(".png", result.output)   # png.tobytes() indirilebilir
-```
-
-## Hız
-
-Çalışma çözünürlüğünde (800 px) otomatik tespit yaklaşık 0.1 sn, her efekt 0.05 sn'nin altında sürer; sürgüler canlı önizleme için uygundur. Otomatik tespiti her sürgü değişiminde değil, yalnızca görüntü yüklendiğinde çalıştırın.
-
-## Çalışma düzeni
-
-- Arayüz çalışması `ui` dalında yapılır; bitince `main`'e pull request açılır.
-- `main` dalına doğrudan push yapılamaz; değişiklikler yalnızca pull request ile girer.
-- Her pull request'te ve `main`/`ui` dallarına her push'ta GitHub Actions tüm testleri (`pytest`) otomatik çalıştırır (`.github/workflows/tests.yml`). **Testler geçmeden pull request `main`'e birleştirilemez.**
-- Pull request açmadan önce testleri yerelde de çalıştırın (`pytest`); arayüz için yeni testler eklenirse onlar da otomatik çalışır.
-- `src/` altındaki çekirdek kodda değişiklik gerekiyorsa önce ekiple konuşun.
-- Kod içinde yorum ve docstring kullanılmıyor (ekip kararı); açıklamalar bu tür belgelere yazılıyor.
+- Develop UI changes on the `ui` branch and open a pull request into `main`. Direct pushes to `main` are disabled.
+- Run pytest locally before opening the pull request. GitHub Actions runs the test suite on pull requests and pushes to `main` or `ui`. Tests must pass before merging.
+- Discuss proposed changes to the `src/` core with the team first.
+- Keep Python code free of comments and docstrings. Put explanations in project documentation.

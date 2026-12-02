@@ -1,21 +1,25 @@
-# Funny Face — Yüz Dönüştürme Yarışması
+# Funny Face — Face Transformation Competition
 
-CS4007 Dijital Görüntü İşleme, Güz 2026 — Challenge 3.
+CS4007 Digital Image Processing, Fall 2026 — Challenge 3.
 
-Portre fotoğraflarının yüz bölgelerine klasik görüntü işleme yöntemleriyle (geometrik dönüşüm, interpolasyon, maskeler, harmanlama) komik dönüşümler uygulayan bir fotoğraf kabini.
+A photo booth that uses geometric transformations, interpolation, masking, and blending to create four effects: Giraffe Neck, Squished Face, Frog Eyes, and Sassy Face.
 
-**Efektler:** Zürafa, Sıkışmış Yüz, Kurbağa, Cilveli Yüz
+## Setup and run
 
-## Kurulum
+From the repository root:
 
-```bash
+```sh
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-pytest
+python -m pip install -r requirements.txt
+python -m pytest -q
+python -m streamlit run ui/app.py
 ```
 
-## Geliştirme
+Open the address shown in the terminal. Upload a photo from `training_samples/`, select an effect, and adjust any landmarks by clicking the Before image. Use Competition Mode to compare all four effects, or open Technical Analysis to inspect the selected effect.
 
-- Görüntü işleme çekirdeği: `src/`
-- Arayüz: `ui/` (geliştiriliyor) — bkz. [docs/UI_ENTEGRASYON.md](docs/UI_ENTEGRASYON.md)
+## Development
+
+- Image processing core: `src/`
+- Streamlit interface: `ui/`
+- [UI integration guide](docs/UI_ENTEGRASYON.md)
