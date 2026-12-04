@@ -90,7 +90,7 @@ EFFECTS: dict[str, EffectSpec] = {
             Param("jaw_length", "Çene uzunluğu", "float", 1.8, 1.0, 2.2, 0.05),
             Param("jaw_bottom", "Çene tabanı genişliği", "float", 0.55, 0.3, 1.0, 0.05),
             Param("squint", "Göz kısma", "float", 0.45, 0.0, 0.55, 0.01),
-            Param("brow_lift", "Kaş kaldırma", "float", 0.16, 0.0, 0.19, 0.01),
+            Param("brow_lift", "Kaş kaldırma", "float", 0.10, 0.0, 0.19, 0.01),
             Param("wink_side", "Kısılan göz", "choice", "left", choices=("left", "right")),
         ),
     ),

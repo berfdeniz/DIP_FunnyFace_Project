@@ -12,8 +12,10 @@ PROFILE_BACK = 0.6
 WINK_SIDES = ("left", "right")
 
 SQUINT_RU, SQUINT_RV = 0.42, 0.30
+SQUINT_RV_UP = 0.17
 BROW_UP = 0.32
 BROW_RU, BROW_RV = 0.50, 0.32
+BROW_RV_DOWN = 0.22
 MAX_SQUINT = 0.55
 MAX_BROW_LIFT = 0.6 * BROW_RV
 MOUTH_FALLBACK = 0.75
@@ -51,7 +53,8 @@ def squint_field(xs, ys, eye, eye_dist, u_hat, v_hat, squint: float):
     squint = float(np.clip(squint, 0.0, MAX_SQUINT))
     k = squint / (1.0 - squint)
     u, v = _local(xs, ys, eye, u_hat, v_hat)
-    s2 = (u / (SQUINT_RU * eye_dist)) ** 2 + (v / (SQUINT_RV * eye_dist)) ** 2
+    rv = np.where(v < 0, SQUINT_RV_UP, SQUINT_RV) * eye_dist
+    s2 = (u / (SQUINT_RU * eye_dist)) ** 2 + (v / rv) ** 2
     weight = np.where(s2 < 1.0, (1.0 - s2) ** 2, 0.0).astype(np.float32)
     dv = v * k * weight
     return (dv * v_hat[0]).astype(np.float32), (dv * v_hat[1]).astype(np.float32), weight
@@ -61,7 +64,8 @@ def brow_lift_field(xs, ys, eye, eye_dist, u_hat, v_hat, lift: float):
     lift = float(np.clip(lift, 0.0, MAX_BROW_LIFT)) * eye_dist
     center = eye - v_hat * (BROW_UP * eye_dist)
     u, v = _local(xs, ys, center, u_hat, v_hat)
-    s2 = (u / (BROW_RU * eye_dist)) ** 2 + (v / (BROW_RV * eye_dist)) ** 2
+    rv = np.where(v > 0, BROW_RV_DOWN, BROW_RV) * eye_dist
+    s2 = (u / (BROW_RU * eye_dist)) ** 2 + (v / rv) ** 2
     weight = np.where(s2 < 1.0, (1.0 - s2) ** 2, 0.0).astype(np.float32)
     dv = lift * weight
     return (dv * v_hat[0]).astype(np.float32), (dv * v_hat[1]).astype(np.float32), weight
@@ -131,7 +135,7 @@ def apply_sassy(
     jaw_length: float = 1.8,
     jaw_bottom: float = 0.55,
     squint: float = 0.45,
-    brow_lift: float = 0.16,
+    brow_lift: float = 0.10,
     wink_side: str = "left",
 ) -> EffectResult:
     missing = validate_points(REQUIRED_POINTS, points)

@@ -14,6 +14,8 @@ _eye_cascades = [
 ]
 _PARTNER_MIN_SCORE = 0.5
 _mouth_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_smile.xml")
+CHIN_OFFSET = 0.06
+EYE_DISTANCE_PENALTY = 1.0
 
 
 def _to_gray(image: np.ndarray) -> np.ndarray:
@@ -108,6 +110,9 @@ def refine_eye_center(gray: np.ndarray, cx: float, cy: float, face_w: float) -> 
         patch = gray[y0 - pad:y1 + pad, x0 - pad:x1 + pad].astype(np.float32)
         log = cv2.Laplacian(cv2.GaussianBlur(patch, (0, 0), sigma), cv2.CV_32F) * sigma * sigma
         log = log[pad:-pad, pad:-pad]
+        rows, cols = np.mgrid[0:log.shape[0], 0:log.shape[1]]
+        distance = np.hypot(x0 + cols - cx, y0 + rows - cy) / size
+        log = log - EYE_DISTANCE_PENALTY * distance * max(float(log.max()), 0.0)
         py, px = np.unravel_index(int(np.argmax(log)), log.shape)
         if best is None or log[py, px] > best[0]:
             best = (log[py, px], px, py)
@@ -234,7 +239,7 @@ def detect_face_points(image: np.ndarray) -> FacePoints:
         profile = detect_profile_box(image)
         return profile_face_points(image, *profile) if profile is not None else {}
     x, y, w, h = box
-    chin_y = y + h
+    chin_y = int(round(y + h + CHIN_OFFSET * h))
 
     eyes = detect_eyes(image, box)
     mouth = detect_mouth(image, box)
