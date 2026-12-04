@@ -10,6 +10,13 @@ EYE_POINTS = ["left_eye", "right_eye"]
 
 _EYE_DIST_PER_EYE_CHIN = 0.63
 CHEEK_DOWN, CHEEK_BACK = 0.65, 0.2
+THREE_QUARTER_RATIO = 0.5
+CHEEK_PUSH = 0.5
+BACK_REACH = 1.6
+JAW_WINDOW = (0.35, 0.8, 0.8, 1.25)
+CHEEK_WINDOW = (0.2, 0.55, 0.65, 1.3)
+JAW_REACH = (0.3, 0.85)
+CHEEK_REACH = (0.15, 0.7)
 
 
 def _smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
@@ -29,8 +36,9 @@ def _point(points: FacePoints, key: str) -> np.ndarray:
     return np.array(points[key], dtype=np.float32)
 
 
-def _frontal_jaw(points: FacePoints, eyes, chin: np.ndarray, xs: np.ndarray, ys: np.ndarray, jaw_widen: float):
-    eye_mid = (eyes[0] + eyes[1]) / 2.0
+def _side_push(points: FacePoints, eye_mid: np.ndarray, chin: np.ndarray, xs: np.ndarray, ys: np.ndarray,
+               amount: float, window: tuple[float, float, float, float], reach: tuple[float, float] = JAW_REACH,
+               back_reach: float = 1.0):
     axis = chin - eye_mid
     face_len = float(np.linalg.norm(axis))
     if face_len < 10:
@@ -41,6 +49,11 @@ def _frontal_jaw(points: FacePoints, eyes, chin: np.ndarray, xs: np.ndarray, ys:
     half_right = abs(float(np.dot(_point(points, "face_right") - eye_mid, u_hat)))
     if min(half_left, half_right) < 5:
         raise ValueError("face_left / face_right yüzün orta hattına çok yakın")
+    push_left, push_right = half_left, half_right
+    if half_left >= half_right:
+        half_left *= back_reach
+    else:
+        half_right *= back_reach
 
     px, py = xs - eye_mid[0], ys - eye_mid[1]
     u = px * u_hat[0] + py * u_hat[1]
@@ -49,20 +62,28 @@ def _frontal_jaw(points: FacePoints, eyes, chin: np.ndarray, xs: np.ndarray, ys:
     half = np.where(u >= 0, half_right, half_left)
     nu = np.abs(u) / half
 
-    vertical = _smoothstep(0.35, 0.8, nv) * (1.0 - _smoothstep(0.8, 1.25, nv))
-    horizontal = _smoothstep(0.3, 0.85, nu) * (1.0 - _smoothstep(0.85, 1.8, nu))
+    up_start, up_end, down_start, down_end = window
+    vertical = _smoothstep(up_start, up_end, nv) * (1.0 - _smoothstep(down_start, down_end, nv))
+    horizontal = _smoothstep(reach[0], reach[1], nu) * (1.0 - _smoothstep(0.85, 1.8, nu))
     weight = (vertical * horizontal).astype(np.float32)
-    push = -side * jaw_widen * half * weight
+    push = -side * amount * np.where(u >= 0, push_right, push_left) * weight
     return (push * u_hat[0]).astype(np.float32), (push * u_hat[1]).astype(np.float32), weight
 
 
-def _profile_cheek_center(points: FacePoints, eye: np.ndarray, chin: np.ndarray, eye_chin: float) -> np.ndarray:
+def _profile_sides(points: FacePoints, eye: np.ndarray, chin: np.ndarray, eye_chin: float):
     down = (chin - eye) / eye_chin
     across = np.array([down[1], -down[0]], dtype=np.float32)
     proj_left = float(np.dot(_point(points, "face_left") - eye, across))
     proj_right = float(np.dot(_point(points, "face_right") - eye, across))
-    back = across * (np.sign(proj_left) if abs(proj_left) > abs(proj_right) else np.sign(proj_right))
-    return eye + down * CHEEK_DOWN * eye_chin + back * CHEEK_BACK * eye_chin
+    back_proj, front_proj = (proj_left, proj_right) if abs(proj_left) > abs(proj_right) else (proj_right, proj_left)
+    return down, across * np.sign(back_proj), abs(front_proj) >= THREE_QUARTER_RATIO * abs(back_proj)
+
+
+def _midline_at_eye_level(points: FacePoints, eye: np.ndarray, chin: np.ndarray) -> np.ndarray:
+    top = _point(points, "face_top") if "face_top" in points else np.array([chin[0], eye[1] - 1.0], np.float32)
+    span = chin[1] - top[1]
+    t = (eye[1] - top[1]) / span if abs(span) > 1e-6 else 0.0
+    return (top + (chin - top) * t).astype(np.float32)
 
 
 def apply_frog(
@@ -95,7 +116,7 @@ def apply_frog(
         if eye_dist < 5:
             raise ValueError("left_eye ile right_eye birbirine çok yakın")
         bulges += [(eye, eye_radius * eye_dist, eye_scale) for eye in eyes]
-        jaw_dx, jaw_dy, jaw_mask = _frontal_jaw(points, eyes, chin, xs, ys, jaw_widen)
+        jaw_dx, jaw_dy, jaw_mask = _side_push(points, (eyes[0] + eyes[1]) / 2.0, chin, xs, ys, jaw_widen, JAW_WINDOW)
         dx, dy, mask = dx + jaw_dx, dy + jaw_dy, np.maximum(mask, jaw_mask)
     else:
         mode = "profil"
@@ -104,7 +125,17 @@ def apply_frog(
         if eye_chin < 10:
             raise ValueError("chin göz noktasına çok yakın")
         bulges.append((eye, eye_radius * _EYE_DIST_PER_EYE_CHIN * eye_chin, eye_scale))
-        bulges.append((_profile_cheek_center(points, eye, chin, eye_chin), cheek_radius * eye_chin, cheek_scale))
+        down, back, three_quarter = _profile_sides(points, eye, chin, eye_chin)
+        if three_quarter:
+            mode = "yarı profil"
+            amount = CHEEK_PUSH * float(np.clip(cheek_scale, 0.0, 0.9))
+            push_dx, push_dy, push_mask = _side_push(
+                points, _midline_at_eye_level(points, eye, chin), chin, xs, ys, amount, CHEEK_WINDOW, CHEEK_REACH, BACK_REACH
+            )
+            dx, dy, mask = dx + push_dx, dy + push_dy, np.maximum(mask, push_mask)
+        else:
+            center = eye + down * CHEEK_DOWN * eye_chin + back * CHEEK_BACK * eye_chin
+            bulges.append((center, cheek_radius * eye_chin, cheek_scale))
 
     for center, radius, k in bulges:
         bdx, bdy, bmask = _radial_bulge(xs, ys, center, radius, float(np.clip(k, 0.0, 0.9)))
@@ -112,7 +143,11 @@ def apply_frog(
 
     dx, dy, safety_scale = limit_foldover(dx.astype(np.float32), dy.astype(np.float32))
 
-    second = "yatay itme (çene genişletme)" if mode == "önden" else "dairesel büyüteç (yanak)"
+    second = {
+        "önden": "yatay itme (çene genişletme)",
+        "yarı profil": "iki yana yatay itme (yanak genişletme)",
+        "profil": "dairesel büyüteç (yanak)",
+    }[mode]
     return EffectResult(
         output=apply_displacement(image, dx, dy, border_mode=cv2.BORDER_REFLECT_101),
         dx=dx,

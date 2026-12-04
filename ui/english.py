@@ -1,7 +1,7 @@
 from effects.registry import POINT_LABELS
 
 
-EFFECT_LABELS = {'giraffe': 'Giraffe Neck', 'squish': 'Squished Face', 'frog': 'Frog Eyes', 'sassy': 'Sassy Face'}
+EFFECT_LABELS = {'gta6': 'GTA6', 'squish': 'Squished Face', 'frog': 'Frog Eyes', 'sassy': 'Sassy Face'}
 
 SLIME_LABELS = {'radius': 'Brush size',
  'strength': 'Press depth',
@@ -18,8 +18,10 @@ POINT_NAMES = {'face_top': 'Top of forehead (hairline)',
  'neck_bottom': 'Base of the neck (at shoulder level)',
  'mouth': 'Center of the mouth (where the lips meet)'}
 
-PARAM_LABELS = {'stretch_factor': 'Neck stretch factor',
- 'head_lift': 'Head lift (px)',
+PARAM_LABELS = {'line_strength': 'Ink line strength',
+ 'colour_boost': 'Colour boost',
+ 'background': 'Background',
+ 'logo': 'Logo',
  'strength': 'Compression strength',
  'bulge': 'Vertical stretch',
  'anchor': 'Fixed position (−1 forehead, 1 chin)',

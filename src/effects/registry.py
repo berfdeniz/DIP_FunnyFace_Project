@@ -3,7 +3,7 @@ from typing import Callable
 
 from effects import EffectResult
 from effects.frog import apply_frog
-from effects.giraffe import apply_giraffe
+from effects.gta6 import apply_gta6
 from effects.sassy import apply_sassy
 from effects.squish import apply_squish
 
@@ -46,14 +46,16 @@ POINT_LABELS = {
 
 
 EFFECTS: dict[str, EffectSpec] = {
-    "giraffe": EffectSpec(
-        key="giraffe",
-        label="Zürafa",
-        fn=apply_giraffe,
-        required_points=("neck_top", "neck_bottom"),
+    "gta6": EffectSpec(
+        key="gta6",
+        label="GTA6",
+        fn=apply_gta6,
+        required_points=("chin", "face_left", "face_right"),
         params=(
-            Param("stretch_factor", "Boyun uzama oranı", "float", 3.0, 1.0, 3.0, 0.1),
-            Param("head_lift", "Kafanın yukarı kayması (px)", "float", 80.0, 0.0, 120.0, 5.0),
+            Param("line_strength", "Çizgi kalınlığı", "float", 1.0, 0.0, 1.0, 0.05),
+            Param("colour_boost", "Renk canlılığı", "float", 1.35, 1.0, 2.0, 0.05),
+            Param("background", "Arka plan", "choice", "sunset", choices=("sunset", "original")),
+            Param("logo", "Logo", "choice", "on", choices=("on", "off")),
         ),
     ),
     "squish": EffectSpec(
@@ -90,7 +92,7 @@ EFFECTS: dict[str, EffectSpec] = {
             Param("jaw_length", "Çene uzunluğu", "float", 1.8, 1.0, 2.2, 0.05),
             Param("jaw_bottom", "Çene tabanı genişliği", "float", 0.55, 0.3, 1.0, 0.05),
             Param("squint", "Göz kısma", "float", 0.45, 0.0, 0.55, 0.01),
-            Param("brow_lift", "Kaş kaldırma", "float", 0.16, 0.0, 0.19, 0.01),
+            Param("brow_lift", "Kaş kaldırma", "float", 0.10, 0.0, 0.19, 0.01),
             Param("wink_side", "Kısılan göz", "choice", "left", choices=("left", "right")),
         ),
     ),

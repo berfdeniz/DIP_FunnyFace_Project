@@ -2,7 +2,6 @@ import cv2
 import numpy as np
 
 from effects import run_effect_safely
-from effects.giraffe import apply_giraffe
 from effects.squish import apply_squish
 from effects.frog import apply_frog, CHEEK_DOWN, CHEEK_BACK
 from warp_core import jacobian_determinant
@@ -13,24 +12,6 @@ def _synthetic_face(h=240, w=160):
     img = np.tile(gradient, (1, w))
     img[::15, :] = 255
     return np.stack([img, img, img], axis=-1)
-
-
-def test_giraffe_runs_and_reports_techniques():
-    img = _synthetic_face()
-    points = {"neck_top": (80, 120), "neck_bottom": (80, 160)}
-    result, error = run_effect_safely(apply_giraffe, img, points, stretch_factor=1.5, half_width=40)
-    assert error is None
-    assert result.output.shape == img.shape
-    assert len(result.techniques) == 3
-    assert not np.array_equal(result.output, img)
-
-
-def test_giraffe_missing_point_fails_without_crashing_caller():
-    img = _synthetic_face()
-    points = {"neck_top": (80, 120)}
-    result, error = run_effect_safely(apply_giraffe, img, points)
-    assert result is None
-    assert "neck_bottom" in error
 
 
 _SQUISH_POINTS = {"face_top": (100, 40), "chin": (100, 160), "face_left": (50, 100), "face_right": (150, 100)}
@@ -182,26 +163,16 @@ def test_frog_profile_mode_does_not_widen_the_jaw():
     assert np.array_equal(a, b)
 
 
-def test_giraffe_lifts_the_whole_head_rigidly_when_face_edges_are_given():
-    img = _synthetic_face(h=260, w=200)
-    points = {"neck_top": (60, 150), "neck_bottom": (60, 190), "face_left": (30, 100), "face_right": (170, 100)}
-    result = apply_giraffe(img, points, head_lift=30.0, neck_blur=0)
-    assert np.isclose(result.dy[60, 170], result.dy[60, 60], atol=1e-3)
-    assert result.dy[60, 60] > 0
+def test_frog_three_quarter_view_widens_both_cheeks_outward():
+    img = _synthetic_face(h=260, w=220)
+    points = {"right_eye": (130, 80), "chin": (120, 200), "face_top": (120, 20),
+              "face_left": (40, 120), "face_right": (190, 120)}
+    result = apply_frog(img, points, eye_scale=0.0, cheek_scale=0.6)
+    assert result.dx[150, 45] > 1.0
+    assert result.dx[150, 185] < -1.0
+    assert "yarı profil" in result.techniques[0]
 
 
-def test_giraffe_lifts_head_parts_outside_the_window_without_touching_the_torso():
-    img = _synthetic_face(h=400, w=300)
-    result = apply_giraffe(img, {"neck_top": (150, 250), "neck_bottom": (150, 290)},
-                           head_lift=30.0, half_width=40, horizontal_feather=10, neck_blur=0)
-    assert np.isclose(result.dy[5, 5], 30.0, atol=0.5)
-    assert np.isclose(result.dy[390, 5], 0.0, atol=1e-3)
-
-
-def test_squish_failure_does_not_block_giraffe():
-    img = _synthetic_face()
-    squish_result, squish_error = run_effect_safely(apply_squish, img, {"chin": (80, 180)})
-    giraffe_result, giraffe_error = run_effect_safely(apply_giraffe, img, {"neck_top": (80, 120), "neck_bottom": (80, 160)})
-    assert squish_result is None and squish_error is not None
-    assert giraffe_result is not None and giraffe_error is None
-
+def test_frog_side_profile_keeps_a_single_cheek_bulge():
+    result = apply_frog(_synthetic_face(h=260, w=200), _PROFILE_POINTS, eye_scale=0.0)
+    assert "profil modu" in result.techniques[0] and "yarı" not in result.techniques[0]

@@ -40,16 +40,16 @@ Declare UI libraries in `requirements.txt`. The point picker uses Streamlit's bu
 
 | Effect | Required landmarks | Optional landmarks |
 |---|---|---|
-| Giraffe Neck | `neck_top`, `neck_bottom` | `face_left`, `face_right` |
+| GTA6 | `chin`, `face_left`, `face_right` | `face_top`, eyes |
 | Squished Face | `face_top`, `chin`, `face_left`, `face_right` | |
 | Frog Eyes | `chin`, `face_left`, `face_right`, at least one eye | Second eye |
 | Sassy Face | `chin`, `face_left`, `face_right`, at least one eye | Second eye, `mouth` |
 
 Left and right are the image's sides. If the left eye or left face edge has a greater x coordinate than its right counterpart, swap the points and inform the user.
 
-All four effects support side profiles. Mark only the visible eye for a side profile. Either eye key is valid. The cheekbone-level edges in a profile are the front edge of the face and the edge near the ear. Frog Eyes and Sassy Face use their profile modes with one eye. Sassy Face skips the eyebrow lift in that mode. If the mouth point is absent, Sassy Face estimates it 75% of the way from eye level to the chin. Giraffe Neck uses optional face edges to size the head region.
+All four effects support side profiles. Mark only the visible eye for a side profile. Either eye key is valid. The cheekbone-level edges in a profile are the front edge of the face and the edge near the ear. Frog Eyes and Sassy Face use their profile modes with one eye. Sassy Face skips the eyebrow lift in that mode. If the mouth point is absent, Sassy Face estimates it 75% of the way from eye level to the chin. GTA6 uses the face points to seed the person mask and the eyes to keep eye detail. It is a style filter, so its displacement analysis is empty. See [GTA6](GTA6.md).
 
-Show placement errors from `run_effect_safely`, such as an inverted neck pair, points that are too close together, or face edges too close to the centerline. Keep shared landmarks editable when an effect changes.
+Show placement errors from `run_effect_safely`, such as points that are too close together, or face edges too close to the centerline. Keep shared landmarks editable when an effect changes.
 
 ## Results and analysis
 

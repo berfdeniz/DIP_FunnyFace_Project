@@ -2,7 +2,7 @@
 
 CS4007 Digital Image Processing, Fall 2026 — Challenge 3.
 
-A photo booth that uses geometric transformations, interpolation, masking, and blending to create four effects: Giraffe Neck, Squished Face, Frog Eyes, and Sassy Face.
+A photo booth that uses geometric transformations, interpolation, masking, and blending to create four effects: GTA6, Squished Face, Frog Eyes, and Sassy Face.
 
 ## Setup and run
 
