@@ -60,7 +60,7 @@ Competition Mode compares all four effects on the same image and landmarks, usin
 - `compare_interpolation_methods(image, result.dx, result.dy)` for nearest, bilinear, and bicubic interpolation
 - `summarize_effect(result)` for the technique list and displacement statistics
 
-Use `training_samples/` for development. The working resolution keeps landmark detection and previews responsive. Keep automatic detection tied to image loads.
+Use `sample_images/training_samples/` for development and keep `sample_images/validation_images/` for checking unseen photos. The working resolution keeps landmark detection and previews responsive. Keep automatic detection tied to image loads.
 
 ## Slime mode and Photobooth controls
 

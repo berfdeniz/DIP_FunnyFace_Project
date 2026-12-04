@@ -11,7 +11,7 @@ from effects.registry import EFFECTS, POINT_LABELS, missing_points
 from io_utils import resize_to_working_resolution
 from warp_core import jacobian_determinant
 
-SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "..", "training_samples")
+SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "..", "sample_images", "training_samples")
 
 
 @pytest.mark.parametrize("key", list(EFFECTS))
