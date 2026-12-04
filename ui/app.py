@@ -308,6 +308,65 @@ def photobooth_button():
     st.button(label, key="photobooth_button", on_click=toggle_photobooth, width="stretch")
 
 
+PRINT_SECONDS = 3.6
+PRINT_BURSTS = 8
+PRINT_MOVE_SHARE = 0.6
+
+
+def print_keyframes():
+    frames = ["0% { transform: translateY(-100%); }"]
+    span = 100 / PRINT_BURSTS
+    for burst in range(1, PRINT_BURSTS + 1):
+        offset = -100 + 100 * burst / PRINT_BURSTS
+        moved = (burst - 1) * span + span * PRINT_MOVE_SHARE
+        frames.append(f"{moved:.2f}% {{ transform: translateY({offset:.2f}%); }}")
+        frames.append(f"{burst * span:.2f}% {{ transform: translateY({offset:.2f}%); }}")
+    return "@keyframes booth-print { " + " ".join(frames) + " }"
+
+
+def print_strip_html(png):
+    source = b64encode(png).decode("ascii")
+    return f"""
+        <style>
+            .booth {{ position: relative; display: inline-block; max-width: 100%; padding-top: 12px; }}
+            .booth-slot {{
+                position: absolute; top: 0; left: 0; right: 0; height: 24px; z-index: 1; border-radius: 6px;
+                background:
+                    repeating-linear-gradient(90deg, rgba(255, 255, 255, .045) 0 1px, rgba(0, 0, 0, .06) 1px 3px),
+                    linear-gradient(#4a4c4f, #1e1f21 35%, #08090a 55%, #17181a 75%, #34363a);
+                border: 1px solid #000;
+                box-shadow: 0 2px 5px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .25);
+                animation: booth-slot-fade .6s ease-out {PRINT_SECONDS + 0.3:.1f}s forwards;
+            }}
+            .booth-slot::before {{
+                content: ""; position: absolute; top: 50%; left: 10px; right: 10px; height: 6px;
+                transform: translateY(-50%); border-radius: 3px; background: #000;
+                box-shadow: inset 0 2px 3px rgba(0, 0, 0, 1), 0 1px 0 rgba(255, 255, 255, .22),
+                    0 -1px 0 rgba(0, 0, 0, .8);
+            }}
+            .booth-window {{ position: relative; z-index: 2; overflow: hidden; padding: 0 14px 20px; }}
+            .booth-strip {{
+                display: block; height: calc(100vh - 15rem); max-width: 100%; width: auto; object-fit: contain;
+                box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+                animation: booth-print {PRINT_SECONDS}s ease-in-out both;
+            }}
+            {print_keyframes()}
+            @keyframes booth-slot-fade {{ to {{ opacity: 0; visibility: hidden; }} }}
+            @media (prefers-reduced-motion: reduce) {{
+                .booth-strip {{ animation: none; }}
+                .booth-slot {{ display: none; }}
+            }}
+        </style>
+        <div class="booth">
+            <div class="booth-slot"></div>
+            <div class="booth-window">
+                <img class="booth-strip" alt="Black-and-white photo booth strip of every effect"
+                     src="data:image/png;base64,{source}">
+            </div>
+        </div>
+    """
+
+
 def show_photobooth(image):
     frames, skipped = photobooth_frames(image)
     if not frames:
@@ -323,12 +382,7 @@ def show_photobooth(image):
         return
     print_area, side = st.columns((1, 2))
     with print_area:
-        st.html(
-            '<img alt="Black-and-white photo booth strip of every effect" '
-            f'src="data:image/png;base64,{b64encode(png.tobytes()).decode("ascii")}" '
-            'style="display:block; height:calc(100vh - 14rem); max-width:100%; width:auto; '
-            'object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.25);">'
-        )
+        st.html(print_strip_html(png.tobytes()))
     with side:
         st.subheader("Photobooth")
         st.caption("Every effect with its current settings, printed like a photo booth strip.")

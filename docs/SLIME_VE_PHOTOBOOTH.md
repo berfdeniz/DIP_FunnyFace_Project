@@ -61,6 +61,8 @@ Files: `src/photobooth.py`, `ui/app.py` (`photobooth_button`, `show_photobooth`,
 
 The Photobooth button applies every effect to the uploaded photo with its current settings and stacks the results in one black-and-white strip, like a photo booth print. The strip holds only the transformed photos: every effect, plus the slime result if the photo has been kneaded. An effect whose landmarks are missing or invalid is skipped, and a warning says why. The strip replaces the main area, is scaled to fit the screen height without scrolling, and can be downloaded as a PNG.
 
+The strip is printed out of a slot like a real booth. A black brushed-metal plate with a slit in the middle appears, and the strip slides down out of the slit in 8 short pushes with pauses in between, like a printer motor. A wrapper with `overflow: hidden` that starts at the centre line of the slit hides the part of the strip that has not come out yet, and it sits in front of the lower half of the plate, so the paper comes out of the slit itself. The whole print takes `PRINT_SECONDS` (3.6 s). Then the plate fades out and the strip stays in place. It is plain CSS (`@keyframes`, built by `print_keyframes()` in `ui/app.py`) with no JavaScript and no dependency. With the operating system's reduce-motion setting on, the strip appears directly. Only the display is animated; the downloaded PNG is unchanged.
+
 Processing for each frame (`booth_frame`):
 
 1. **Resize** to the strip width with area interpolation (`cv2.INTER_AREA`), keeping the aspect ratio.
