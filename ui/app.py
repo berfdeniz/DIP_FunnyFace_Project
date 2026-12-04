@@ -11,16 +11,25 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import analysis
+import photobooth
 from auto_detect import detect_face_points
 from effects import run_effect_safely
+from effects import slime
 from effects.registry import EFFECTS, missing_points
-from english import EFFECT_LABELS, PARAM_LABELS, POINTS, analysis_text, effect_error, point_options
+from english import EFFECT_LABELS, PARAM_LABELS, POINTS, SLIME_LABELS, analysis_text, effect_error, point_options
 from io_utils import resize_to_working_resolution
 from region_select import FacePoints, points_from_clicks
 
 
 PAIRS = (("left_eye", "right_eye"), ("face_left", "face_right"))
 PICKER = "landmark_picker"
+SLIME = "slime_canvas"
+SLIME_SLIDERS = (
+    ("radius", 0.05, 0.35, 0.01),
+    ("strength", 0.0, 1.0, 0.05),
+    ("frequency", 1.0, 6.0, 0.25),
+    ("damping", 0.1, 1.5, 0.05),
+)
 
 
 def rgb(image):
@@ -165,6 +174,172 @@ def show_analysis(image, result):
     st.text(analysis_text(analysis.summarize_effect(result)))
 
 
+def slime_settings():
+    defaults = slime.SlimeSettings()
+    values = {}
+    for name, low, high, step in SLIME_SLIDERS:
+        values[name] = st.slider(
+            SLIME_LABELS[name], min_value=low, max_value=high, value=getattr(defaults, name), step=step,
+            key=f"slime_{name}",
+        )
+    return slime.SlimeSettings(**values)
+
+
+def start_over():
+    st.session_state.slime_reset = st.session_state.get("slime_reset", 0) + 1
+    st.session_state.pop("slime_cache", None)
+
+
+def slime_canvas(image, settings):
+    canvas = st.components.v2.component(
+        "funny_face_slime",
+        html='<div class="slime"><canvas aria-label="Photo you can press and drag like slime"></canvas>'
+             '<p class="fallback" hidden>Slime mode needs WebGL 2, which this browser does not provide.</p></div>',
+        css="""
+            .slime { position: relative; width: 100%; }
+            canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+            canvas:active { cursor: grabbing; }
+            .fallback { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
+            .fallback[hidden] { display: none; }
+        """,
+        js=Path(__file__).with_name("slime.js").read_text(encoding="utf-8"),
+    )
+    height, width = image.shape[:2]
+    result = canvas(
+        key=SLIME,
+        data={
+            "image": st.session_state.preview_url,
+            "upload": st.session_state.upload_id,
+            "reset": st.session_state.get("slime_reset", 0),
+            "width": width,
+            "height": height,
+            "radius": slime.brush_radius(height, width, settings.radius),
+            "strength": settings.strength,
+            "max_depth": slime.MAX_DEPTH,
+            "hold_base": slime.HOLD_BASE,
+            "hold_tau": slime.HOLD_TAU,
+            "drag_step": slime.DRAG_STEP,
+            "viscosity": slime.VISCOSITY,
+            "frequency": settings.frequency,
+            "damping": settings.damping,
+            "settle": slime.settle_time(settings.damping),
+            "wobble_amplitude": slime.WOBBLE_AMPLITUDE,
+        },
+        on_strokes_change=lambda: None,
+    )
+    return result.strokes
+
+
+def slime_field(image, sent):
+    state = st.session_state
+    key = (state.upload_id, state.get("slime_reset", 0))
+    cache = state.get("slime_cache")
+    if cache is None or cache["key"] != key:
+        cache = state.slime_cache = {"key": key, "count": 0, "field": slime.SlimeField(*image.shape[:2])}
+    if not sent or sent.get("upload") != key[0] or sent.get("reset") != key[1]:
+        return cache["field"], cache["count"]
+    strokes = sent.get("strokes", [])
+    if len(strokes) < cache["count"]:
+        cache.update(count=0, field=slime.SlimeField(*image.shape[:2]))
+    for stroke in strokes[cache["count"]:]:
+        cache["field"].apply_stroke(stroke)
+    cache["count"] = len(strokes)
+    return cache["field"], cache["count"]
+
+
+def show_slime(image, settings):
+    stage, _ = st.columns((3, 2))
+    with stage:
+        st.subheader("Squish me")
+        sent = slime_canvas(image, settings)
+        st.caption("Press and hold to push the photo in, drag to stretch it. Keep kneading as long as you like.")
+        field, strokes = slime_field(image, sent)
+        result = slime.apply_slime(image, field)
+        restart, download = st.columns(2)
+        restart.button("Start over", on_click=start_over, disabled=not strokes, width="stretch")
+        ok, png = cv2.imencode(".png", result.output)
+        if ok:
+            download.download_button(
+                "Download PNG", png.tobytes(), "slime.png", "image/png", on_click="ignore",
+                disabled=not strokes, width="stretch",
+            )
+        else:
+            download.error("Could not encode the result as PNG.")
+    if st.toggle("Show technical analysis", key="slime_analysis"):
+        st.subheader("Wobble after release")
+        t = np.linspace(0.0, slime.settle_time(settings.damping), 200)
+        st.line_chart(
+            {"Seconds after release": t, "Wobble k(t)": slime.wobble_factor(t, settings.frequency, settings.damping)},
+            x="Seconds after release", y="Wobble k(t)", height=220,
+        )
+        st.caption("D(t) = D_after + (D_after − D_before) · k(t), k(t) = −A · e^(−t/τ) · sin(2πft): "
+                   "the last stroke snaps back a little, overshoots, and settles on the new shape.")
+        if strokes:
+            show_analysis(image, result)
+
+
+def slime_toggle():
+    return st.toggle("Slime mode", key="slime_mode", help="Press and drag the photo like slime.")
+
+
+def photobooth_frames(image):
+    state = st.session_state
+    points = state.points
+    saved = state.get("effect_params", {})
+    frames, skipped = [], []
+    for key, spec in EFFECTS.items():
+        result, error = run_effect_safely(spec.fn, image, points, **saved.get(key, spec.defaults()))
+        if result is None:
+            skipped.append(f"{EFFECT_LABELS[key]} skipped: {effect_error(error, missing_points(spec, points))}")
+        else:
+            frames.append(result.output)
+    cache = state.get("slime_cache")
+    if cache and cache["count"] and cache["key"][0] == state.upload_id:
+        frames.append(slime.apply_slime(image, cache["field"]).output)
+    return frames, skipped
+
+
+def toggle_photobooth():
+    st.session_state.photobooth_open = not st.session_state.get("photobooth_open", False)
+
+
+def photobooth_button():
+    label = "Back to editing" if st.session_state.get("photobooth_open") else "Photobooth"
+    st.button(label, key="photobooth_button", on_click=toggle_photobooth, width="stretch")
+
+
+def show_photobooth(image):
+    frames, skipped = photobooth_frames(image)
+    if not frames:
+        for message in skipped:
+            st.warning(message)
+        st.info("No effect could run on this photo. Check the facial landmarks, then try again.")
+        st.button("Back to editing", key="photobooth_back", on_click=toggle_photobooth)
+        return
+    strip = photobooth.make_strip(frames)
+    ok, png = cv2.imencode(".png", strip)
+    if not ok:
+        st.error("Could not encode the strip as PNG.")
+        return
+    print_area, side = st.columns((1, 2))
+    with print_area:
+        st.html(
+            '<img alt="Black-and-white photo booth strip of every effect" '
+            f'src="data:image/png;base64,{b64encode(png.tobytes()).decode("ascii")}" '
+            'style="display:block; height:calc(100vh - 14rem); max-width:100%; width:auto; '
+            'object-fit:contain; box-shadow:0 6px 18px rgba(0,0,0,.25);">'
+        )
+    with side:
+        st.subheader("Photobooth")
+        st.caption("Every effect with its current settings, printed like a photo booth strip.")
+        for message in skipped:
+            st.warning(message)
+        st.download_button(
+            "Download strip", png.tobytes(), "photobooth.png", "image/png", on_click="ignore", width="stretch"
+        )
+        st.button("Back to editing", key="photobooth_back", on_click=toggle_photobooth, width="stretch")
+
+
 def show_contest(image, points, selected, selected_result):
     entries = list(EFFECTS.items())
     saved = st.session_state.effect_params
@@ -195,6 +370,19 @@ def main():
         st.error("Could not open the image. Upload a valid JPEG, PNG, or WebP file.")
         return
     points = st.session_state.points
+
+    with st.sidebar:
+        photobooth_button()
+        slime_mode = slime_toggle()
+        if slime_mode:
+            st.subheader("Slime settings")
+            settings = slime_settings()
+    if st.session_state.get("photobooth_open"):
+        show_photobooth(image)
+        return
+    if slime_mode:
+        show_slime(image, settings)
+        return
 
     with st.sidebar:
         selected = st.selectbox("Effect", tuple(EFFECTS), format_func=lambda key: EFFECT_LABELS[key])

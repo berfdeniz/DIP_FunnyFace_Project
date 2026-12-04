@@ -3,6 +3,11 @@ from effects.registry import POINT_LABELS
 
 EFFECT_LABELS = {'giraffe': 'Giraffe Neck', 'squish': 'Squished Face', 'frog': 'Frog Eyes', 'sassy': 'Sassy Face'}
 
+SLIME_LABELS = {'radius': 'Brush size',
+ 'strength': 'Press depth',
+ 'frequency': 'Wobble speed (Hz)',
+ 'damping': 'Wobble settle time (s)'}
+
 POINT_NAMES = {'face_top': 'Top of forehead (hairline)',
  'chin': 'Tip of the chin',
  'face_left': 'Left edge of the face (at cheekbone level)',
