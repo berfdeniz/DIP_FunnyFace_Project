@@ -139,11 +139,11 @@ def effect_params(spec):
             st.session_state[key] = values[param.name]
         if param.kind == "float":
             values[param.name] = st.slider(
-                PARAM_LABELS[param.name], min_value=param.min, max_value=param.max, step=param.step, key=key
+                PARAM_LABELS.get(param.name, param.label), min_value=param.min, max_value=param.max, step=param.step, key=key
             )
         elif param.kind == "choice":
             values[param.name] = st.selectbox(
-                PARAM_LABELS[param.name], param.choices, format_func=str.capitalize, key=key
+                PARAM_LABELS.get(param.name, param.label), param.choices, format_func=str.capitalize, key=key
             )
     return values
 
@@ -284,7 +284,8 @@ def photobooth_frames(image):
     for key, spec in EFFECTS.items():
         result, error = run_effect_safely(spec.fn, image, points, **saved.get(key, spec.defaults()))
         if result is None:
-            skipped.append(f"{EFFECT_LABELS[key]} skipped: {effect_error(error, missing_points(spec, points))}")
+            label = EFFECT_LABELS.get(key, spec.label)
+            skipped.append(f"{label} skipped: {effect_error(error, missing_points(spec, points))}")
         else:
             frames.append(result.output)
     cache = state.get("slime_cache")
@@ -304,8 +305,8 @@ def photobooth_button():
         st.html(f"""
             <style>
                 .st-key-photobooth_button button {{
-                    background-color: rgb(185, 28, 28);
-                    border-color: rgb(185, 28, 28);
+                    background-color: rgb(15, 118, 110);
+                    border-color: rgb(15, 118, 110);
                     color: white;
                     display: inline-flex;
                     align-items: center;
@@ -327,8 +328,8 @@ def photobooth_button():
                     background: center / 190% auto no-repeat url("data:image/png;base64,{image}");
                 }}
                 .st-key-photobooth_button button:hover {{
-                    background-color: rgb(153, 27, 27);
-                    border-color: rgb(153, 27, 27);
+                    background-color: rgb(17, 94, 89);
+                    border-color: rgb(17, 94, 89);
                     color: white;
                 }}
             </style>
@@ -472,7 +473,9 @@ def main():
         return
 
     with st.sidebar:
-        selected = st.selectbox("Effect", tuple(EFFECTS), format_func=lambda key: EFFECT_LABELS[key])
+        selected = st.selectbox(
+            "Effect", tuple(EFFECTS), format_func=lambda key: EFFECT_LABELS.get(key, EFFECTS[key].label)
+        )
         spec = EFFECTS[selected]
         mode = st.radio("Application mode", ("Automatic", "Manual"), horizontal=True)
         manual = mode == "Manual"
@@ -488,9 +491,10 @@ def main():
             st.caption("Uses detected points and recommended settings.")
             params = spec.defaults()
 
-    points = st.session_state.points if manual else st.session_state.auto_points
+    edit_points = manual and selected != "gta6"
+    points = st.session_state.points if edit_points else st.session_state.auto_points
     missing = missing_points(spec, points)
-    if manual:
+    if edit_points:
         for message in st.session_state.point_messages:
             st.info(message)
     result, error = run_effect_safely(spec.fn, image, points, **params)
@@ -498,7 +502,7 @@ def main():
     before, after = st.columns(2)
     with before:
         st.subheader("Before")
-        if manual:
+        if edit_points:
             target = missing[0].split(" / ")[0] if missing else None
             pick_point(image, points, target)
             if target:
@@ -509,9 +513,12 @@ def main():
     with after:
         st.subheader("After")
         if error is not None:
-            st.warning(effect_error(error, missing))
-            if not manual:
-                st.caption("Switch to Manual to add or adjust points.")
+            if selected == "gta6" and missing:
+                st.warning("GTA VI could not locate the face. Try a photo where the face is clearly visible.")
+            else:
+                st.warning(effect_error(error, missing))
+                if not manual and selected != "gta6":
+                    st.caption("Switch to Manual to add or adjust points.")
         if result is not None:
             st.image(rgb(result.output), width="stretch")
             ok, png = cv2.imencode(".png", result.output)
