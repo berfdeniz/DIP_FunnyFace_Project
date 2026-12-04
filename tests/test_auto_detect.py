@@ -9,7 +9,7 @@ from effects.giraffe import REQUIRED_POINTS as GIRAFFE_POINTS
 from effects.squish import REQUIRED_POINTS as SQUISH_POINTS
 from effects.frog import REQUIRED_POINTS as FROG_POINTS
 
-SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "..", "training_samples")
+SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "..", "sample_images", "training_samples")
 
 
 def test_detect_face_box_returns_none_on_a_non_face_image():
@@ -61,7 +61,7 @@ def test_refine_eye_center_moves_from_the_brow_onto_the_round_iris():
 
 def test_side_view_photo_is_detected_as_a_profile_with_only_the_visible_eye():
     img = cv2.imread(os.path.join(SAMPLES_DIR, "sample6.jpg"))
-    assert img is not None, "expected training_samples/sample6.jpg to exist"
+    assert img is not None, "expected sample_images/training_samples/sample6.jpg to exist"
     img = cv2.resize(img, None, fx=800 / max(img.shape[:2]), fy=800 / max(img.shape[:2]))
 
     points = detect_face_points(img)
@@ -72,7 +72,7 @@ def test_side_view_photo_is_detected_as_a_profile_with_only_the_visible_eye():
 
 def test_detect_face_points_on_a_real_photo_satisfies_both_effects():
     img = cv2.imread(os.path.join(SAMPLES_DIR, "sample4.jpg"))
-    assert img is not None, "expected training_samples/sample4.jpg to exist"
+    assert img is not None, "expected sample_images/training_samples/sample4.jpg to exist"
 
     points = detect_face_points(img)
     assert validate_points(GIRAFFE_POINTS, points) == []

@@ -16,7 +16,7 @@ python -m pytest -q
 python -m streamlit run ui/app.py
 ```
 
-Open the address shown in the terminal. Upload a photo from `training_samples/`, select an effect, and adjust any landmarks by clicking the Before image. Use Competition Mode to compare all four effects, or open Technical Analysis to inspect the selected effect.
+Open the address shown in the terminal. Upload a photo from `sample_images/training_samples/` (or `sample_images/validation_images/` for photos not used during development), select an effect, and adjust any landmarks by clicking the Before image. Use Competition Mode to compare all four effects, or open Technical Analysis to inspect the selected effect.
 
 Turn on **Slime mode** in the sidebar to play with the photo like slime: press and hold to push it in and drag to stretch it. When you let go, the stroke jiggles like jelly and settles on its new shape; every stroke builds on the last one until you press **Start over**. The live preview runs in the browser with WebGL 2; the browser sends the brush steps it applied to Python, which replays them with the same formulas (`src/effects/slime.py`) to produce the downloadable PNG and the technical analysis.
 
