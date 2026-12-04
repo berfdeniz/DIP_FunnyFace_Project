@@ -16,7 +16,7 @@ from auto_detect import detect_face_points
 from effects import run_effect_safely
 from effects import slime
 from effects.registry import EFFECTS, missing_points
-from english import EFFECT_LABELS, PARAM_LABELS, POINTS, SLIME_LABELS, analysis_text, effect_error, point_options
+from english import EFFECT_LABELS, PARAM_LABELS, POINTS, SLIME_LABELS, effect_error
 from io_utils import resize_to_working_resolution
 from region_select import FacePoints, points_from_clicks
 
@@ -61,10 +61,10 @@ def load_image(upload):
             decoded = None
         state.upload_id = upload.file_id
         state.image = resize_to_working_resolution(decoded) if decoded is not None else None
-        state.points = detect_face_points(state.image) if state.image is not None else {}
-        state.point_messages = sort_point_pairs(state.points)
+        state.auto_points = detect_face_points(state.image) if state.image is not None else {}
+        state.point_messages = sort_point_pairs(state.auto_points)
+        state.points = state.auto_points.copy()
         state.preview_url = preview_url(state.image) if state.image is not None else None
-        state.pop("point_target", None)
     return state.image
 
 
@@ -90,9 +90,10 @@ def pick_point(image, points: FacePoints, target):
             .point-picker[data-active="true"] { cursor: crosshair; }
             img { position: absolute; display: block; width: 100%; height: 100%; }
             .markers { position: absolute; inset: 0; pointer-events: none; }
+            .marker:active { cursor: grabbing; }
             .marker {
                 position: absolute; transform: translate(-50%, -50%); display: grid;
-                pointer-events: auto;
+                pointer-events: auto; cursor: grab; touch-action: none; user-select: none;
                 place-items: center; min-width: 1.35rem; height: 1.35rem; border-radius: 50%;
                 background: rgb(255, 215, 112); color: rgb(28, 24, 17);
                 border: 1px solid rgb(28, 24, 17); font-size: .75rem; font-weight: 700;
@@ -111,42 +112,38 @@ def pick_point(image, points: FacePoints, target):
             "height": height,
             "target": target,
             "points": [
-                {"x": x, "y": y, "number": number, "label": POINTS[key]}
+                {"key": key, "x": x, "y": y, "number": number, "label": POINTS[key]}
                 for number, key, (x, y) in marked
             ],
         },
         on_point_change=store_point,
     )
-    if marked:
-        with st.expander("Landmark labels", expanded=True):
-            for number, key, (x, y) in marked:
-                st.text(f"{number}. {POINTS[key]} · ({x:.0f}, {y:.0f})")
 
 
-def point_controls(spec, points: FacePoints):
-    missing = missing_points(spec, points)
-    if missing:
-        st.info("Missing points: " + "; ".join(map(point_options, missing)))
-    selected = st.selectbox(
-        "Point to add or edit",
-        (None, *POINTS),
-        format_func=lambda key: POINTS[key] if key else "Select missing points in order",
-        key="point_target",
-    )
-    if selected in points and st.button("Remove selected point"):
-        del points[selected]
-        st.rerun()
-    target = selected or (missing[0].split(" / ")[0] if missing else None)
-    if target:
-        st.caption(f"Click the Before image to mark: {POINTS[target]}")
-    st.caption("For a side profile, mark the visible eye only. Left and right refer to the sides of the image.")
-    return target
+def reset_manual_edits():
+    state = st.session_state
+    state.points = state.auto_points.copy()
+    state.point_messages = []
+    state.pop("effect_params", None)
+    for spec in EFFECTS.values():
+        for param in spec.params:
+            state.pop(f"param_{spec.key}_{param.name}", None)
+
+
+def effect_defaults(spec):
+    values = spec.defaults()
+    if spec.key == "giraffe":
+        values["head_lift"] = 0.0
+    return values
 
 
 def effect_params(spec):
     saved = st.session_state.setdefault("effect_params", {})
-    values = saved.setdefault(spec.key, spec.defaults())
+    values = saved.setdefault(spec.key, effect_defaults(spec))
     for param in spec.params:
+        if spec.key == "giraffe" and param.name == "head_lift":
+            values[param.name] = 0.0
+            continue
         key = f"param_{spec.key}_{param.name}"
         if key not in st.session_state:
             st.session_state[key] = values[param.name]
@@ -166,12 +163,19 @@ def show_analysis(image, result):
     heatmap, vectors = st.columns(2)
     heatmap.image(rgb(analysis.displacement_heatmap(result.dx, result.dy)), caption="Displacement heatmap")
     vectors.image(rgb(analysis.draw_displacement_vectors(image, result.dx, result.dy)), caption="Displacement vectors")
-    st.subheader("Interpolation comparison")
-    methods = analysis.compare_interpolation_methods(image, result.dx, result.dy)
-    for column, (label, comparison) in zip(st.columns(len(methods)), methods.items()):
-        column.image(rgb(comparison), caption=label.capitalize())
     st.subheader("Summary")
-    st.text(analysis_text(analysis.summarize_effect(result)))
+    movement = analysis.displacement_magnitude(result.dx, result.dy)
+    farthest = float(movement.max())
+    if farthest < 0.5:
+        st.write("The picture stayed almost the same.")
+        return
+
+    changed = float((movement >= 0.5).mean()) * 100
+    area = "less than 1%" if changed < 1 else f"about {changed:.0f}%"
+    st.write(
+        f"The effect shifted {area} of the picture. "
+        f"The biggest shift was {farthest:.1f} pixels."
+    )
 
 
 def slime_settings():
@@ -288,7 +292,7 @@ def photobooth_frames(image):
     saved = state.get("effect_params", {})
     frames, skipped = [], []
     for key, spec in EFFECTS.items():
-        result, error = run_effect_safely(spec.fn, image, points, **saved.get(key, spec.defaults()))
+        result, error = run_effect_safely(spec.fn, image, points, **saved.get(key, effect_defaults(spec)))
         if result is None:
             skipped.append(f"{EFFECT_LABELS[key]} skipped: {effect_error(error, missing_points(spec, points))}")
         else:
@@ -389,32 +393,33 @@ def show_photobooth(image):
         for message in skipped:
             st.warning(message)
         st.download_button(
-            "Download strip", png.tobytes(), "photobooth.png", "image/png", on_click="ignore", width="stretch"
+            "Download", png.tobytes(), "photobooth.png", "image/png", on_click="ignore", width="stretch"
         )
         st.button("Back to editing", key="photobooth_back", on_click=toggle_photobooth, width="stretch")
-
-
-def show_contest(image, points, selected, selected_result):
-    entries = list(EFFECTS.items())
-    saved = st.session_state.effect_params
-    for offset in range(0, len(entries), 2):
-        for column, (key, spec) in zip(st.columns(2), entries[offset:offset + 2]):
-            with column:
-                st.subheader(EFFECT_LABELS[key])
-                result, error = selected_result if key == selected else run_effect_safely(
-                    spec.fn, image, points, **saved.get(key, spec.defaults())
-                )
-                if error is not None:
-                    st.warning(effect_error(error, missing_points(spec, points)))
-                if result is not None:
-                    st.image(rgb(result.output), width="stretch")
 
 
 def main():
     st.set_page_config(page_title="Funny Face", layout="wide")
     st.title("Funny Face")
     with st.sidebar:
-        upload = st.file_uploader("Upload an image", type=["jpg", "jpeg", "png", "webp"])
+        st.html("""
+            <style>
+                .st-key-photo_upload button[aria-label="Add files"] {
+                    width: auto;
+                    padding-inline: 0.5rem;
+                    white-space: nowrap;
+                }
+                .st-key-photo_upload button[aria-label="Add files"] > * {
+                    display: none;
+                }
+                .st-key-photo_upload button[aria-label="Add files"]::after {
+                    content: "New image";
+                }
+            </style>
+        """)
+        upload = st.file_uploader(
+            "Upload an image", type=["jpg", "jpeg", "png", "webp"], key="photo_upload"
+        )
     if upload is None:
         st.session_state.pop("upload_id", None)
         st.info("Upload a face photo to get started.")
@@ -423,8 +428,6 @@ def main():
     if image is None:
         st.error("Could not open the image. Upload a valid JPEG, PNG, or WebP file.")
         return
-    points = st.session_state.points
-
     with st.sidebar:
         photobooth_button()
         slime_mode = slime_toggle()
@@ -441,23 +444,44 @@ def main():
     with st.sidebar:
         selected = st.selectbox("Effect", tuple(EFFECTS), format_func=lambda key: EFFECT_LABELS[key])
         spec = EFFECTS[selected]
-        st.subheader("Facial landmarks")
-        target = point_controls(spec, points)
-        st.subheader("Effect settings")
-        params = effect_params(spec)
+        mode = st.radio("Application mode", ("Automatic", "Manual"), horizontal=True)
+        manual = mode == "Manual"
+        if manual:
+            st.button(
+                "Reset manual edits",
+                on_click=reset_manual_edits,
+                help="Restore the detected points and recommended settings for all effects.",
+            )
+            st.subheader("Effect settings")
+            params = effect_params(spec)
+        else:
+            st.caption("Uses detected points and recommended settings.")
+            params = effect_defaults(spec)
 
-    for message in st.session_state.point_messages:
-        st.info(message)
+    points = st.session_state.points if manual else st.session_state.auto_points
+    missing = missing_points(spec, points)
+    if manual:
+        for message in st.session_state.point_messages:
+            st.info(message)
     result, error = run_effect_safely(spec.fn, image, points, **params)
 
     before, after = st.columns(2)
     with before:
         st.subheader("Before")
-        pick_point(image, points, target)
+        if manual:
+            target = missing[0].split(" / ")[0] if missing else None
+            pick_point(image, points, target)
+            if target:
+                st.caption(f"Click the photo to add: {POINTS[target]}.")
+            st.caption("Drag a numbered point to adjust the effect. Hover over a number to see its label.")
+        else:
+            st.image(rgb(image), width="stretch")
     with after:
         st.subheader("After")
         if error is not None:
-            st.warning(effect_error(error, missing_points(spec, points)))
+            st.warning(effect_error(error, missing))
+            if not manual:
+                st.caption("Switch to Manual to add or adjust points.")
         if result is not None:
             st.image(rgb(result.output), width="stretch")
             ok, png = cv2.imencode(".png", result.output)
@@ -468,13 +492,7 @@ def main():
             else:
                 st.error("Could not encode the result as PNG.")
 
-    contest, technical = st.tabs(
-        ("Competition Mode", "Technical Analysis"), key="results_tab", on_change="rerun"
-    )
-    if contest.open:
-        with contest:
-            st.caption("All effects use the same landmarks. Each effect uses its current settings.")
-            show_contest(image, points, selected, (result, error))
+    technical = st.expander("Technical Analysis", key="technical_analysis", on_change="rerun")
     if technical.open:
         with technical:
             if result is None:
