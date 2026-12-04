@@ -2,7 +2,7 @@ import numpy as np
 
 from analysis import (
     displacement_magnitude, displacement_heatmap, draw_displacement_vectors,
-    compare_interpolation_methods, summarize_effect,
+    compare_interpolation_methods, interpolation_zoom, summarize_effect,
 )
 from effects import EffectResult
 
@@ -66,6 +66,18 @@ def test_compare_interpolation_methods_returns_all_three_same_shape():
     assert set(results.keys()) == {"nearest", "bilinear", "bicubic"}
     for out in results.values():
         assert out.shape == img.shape
+
+
+def test_interpolation_zoom_crops_around_the_largest_movement():
+    img = np.random.randint(0, 255, (100, 120, 3), dtype=np.uint8)
+    dx = np.zeros((100, 120), dtype=np.float32)
+    dy = np.zeros((100, 120), dtype=np.float32)
+    dy[90, 110] = 6.0
+    crops = interpolation_zoom(img, dx, dy, size=40, zoom=3)
+    assert set(crops) == {"nearest", "bilinear", "bicubic"}
+    for crop in crops.values():
+        assert crop.shape == (120, 120, 3)
+    assert np.array_equal(crops["nearest"][0, 0], img[60, 80])
 
 
 def test_summarize_effect_reports_techniques_and_numbers():
