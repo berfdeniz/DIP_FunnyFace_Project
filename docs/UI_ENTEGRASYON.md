@@ -62,6 +62,15 @@ Competition Mode compares all four effects on the same image and landmarks, usin
 
 Use `training_samples/` for development. The working resolution keeps landmark detection and previews responsive. Keep automatic detection tied to image loads.
 
+## Slime mode and Photobooth controls
+
+Slime mode and the Photobooth come with two controls. Their position is the UI designer's decision. Both are temporarily at the top of the sidebar in `main()` in `ui/app.py`. To move one, call its function wherever it should appear:
+
+- `photobooth_button()`: the Photobooth button. Clicking it switches the main area to the photobooth view (`show_photobooth(image)` in `main()`), and clicking it again goes back. The view has its own Back to editing button.
+- `slime_toggle()`: the Slime mode switch. It returns `True` when on. `main()` then calls `show_slime(image, settings)` instead of the normal effect view, with `settings` from `slime_settings()` (the slime sliders).
+
+How the features work: [Slime mode and Photobooth](SLIME_VE_PHOTOBOOTH.md).
+
 ## Team workflow
 
 - Develop UI changes on the `ui` branch and open a pull request into `main`. Direct pushes to `main` are disabled.
