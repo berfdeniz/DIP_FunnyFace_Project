@@ -1,4 +1,4 @@
-# Funny Face — Face Transformation Competition
+# Funny Face
 
 CS4007 Digital Image Processing, Fall 2026 — Challenge 3.
 
