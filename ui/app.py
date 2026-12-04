@@ -153,6 +153,10 @@ def show_analysis(image, result):
     heatmap, vectors = st.columns(2)
     heatmap.image(rgb(analysis.displacement_heatmap(result.dx, result.dy)), caption="Displacement heatmap")
     vectors.image(rgb(analysis.draw_displacement_vectors(image, result.dx, result.dy)), caption="Displacement vectors")
+    st.subheader("Interpolation")
+    st.caption("The same effect sampled with three methods, zoomed in where the pixels moved most.")
+    for column, (name, crop) in zip(st.columns(3), analysis.interpolation_zoom(image, result.dx, result.dy).items()):
+        column.image(rgb(crop), caption=name.capitalize(), width="stretch")
     st.subheader("Summary")
     movement = analysis.displacement_magnitude(result.dx, result.dy)
     farthest = float(movement.max())
@@ -162,9 +166,10 @@ def show_analysis(image, result):
 
     changed = float((movement >= 0.5).mean()) * 100
     area = "less than 1%" if changed < 1 else f"about {changed:.0f}%"
+    mean = float(movement[movement >= 0.5].mean())
     st.write(
         f"The effect shifted {area} of the picture. "
-        f"The biggest shift was {farthest:.1f} pixels."
+        f"The biggest shift was {farthest:.1f} pixels, and moved pixels shifted {mean:.1f} pixels on average."
     )
 
 

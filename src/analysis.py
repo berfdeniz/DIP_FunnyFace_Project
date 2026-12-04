@@ -44,6 +44,19 @@ def compare_interpolation_methods(image: np.ndarray, dx: np.ndarray, dy: np.ndar
     return {name: apply_displacement(image, dx, dy, interpolation=interp) for name, interp in methods.items()}
 
 
+def interpolation_zoom(image: np.ndarray, dx: np.ndarray, dy: np.ndarray, size: int = 80, zoom: int = 3) -> dict[str, np.ndarray]:
+    """Crop the three interpolation results around the largest movement and enlarge them without smoothing."""
+    h, w = image.shape[:2]
+    size = min(size, h, w)
+    cy, cx = np.unravel_index(int(np.argmax(displacement_magnitude(dx, dy))), (h, w))
+    top = int(np.clip(cy - size // 2, 0, h - size))
+    left = int(np.clip(cx - size // 2, 0, w - size))
+    return {
+        name: cv2.resize(out[top:top + size, left:left + size], None, fx=zoom, fy=zoom, interpolation=cv2.INTER_NEAREST)
+        for name, out in compare_interpolation_methods(image, dx, dy).items()
+    }
+
+
 def summarize_effect(result: EffectResult) -> str:
     mag = displacement_magnitude(result.dx, result.dy)
     affected = result.mask if result.mask is not None else (mag > 1e-3).astype(np.float32)
