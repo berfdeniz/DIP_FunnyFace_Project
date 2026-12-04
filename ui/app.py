@@ -130,20 +130,10 @@ def reset_manual_edits():
             state.pop(f"param_{spec.key}_{param.name}", None)
 
 
-def effect_defaults(spec):
-    values = spec.defaults()
-    if spec.key == "giraffe":
-        values["head_lift"] = 0.0
-    return values
-
-
 def effect_params(spec):
     saved = st.session_state.setdefault("effect_params", {})
-    values = saved.setdefault(spec.key, effect_defaults(spec))
+    values = saved.setdefault(spec.key, spec.defaults())
     for param in spec.params:
-        if spec.key == "giraffe" and param.name == "head_lift":
-            values[param.name] = 0.0
-            continue
         key = f"param_{spec.key}_{param.name}"
         if key not in st.session_state:
             st.session_state[key] = values[param.name]
@@ -292,7 +282,7 @@ def photobooth_frames(image):
     saved = state.get("effect_params", {})
     frames, skipped = [], []
     for key, spec in EFFECTS.items():
-        result, error = run_effect_safely(spec.fn, image, points, **saved.get(key, effect_defaults(spec)))
+        result, error = run_effect_safely(spec.fn, image, points, **saved.get(key, spec.defaults()))
         if result is None:
             skipped.append(f"{EFFECT_LABELS[key]} skipped: {effect_error(error, missing_points(spec, points))}")
         else:
@@ -308,8 +298,48 @@ def toggle_photobooth():
 
 
 def photobooth_button():
-    label = "Back to editing" if st.session_state.get("photobooth_open") else "Photobooth"
-    st.button(label, key="photobooth_button", on_click=toggle_photobooth, width="stretch")
+    opened = st.session_state.get("photobooth_open", False)
+    if not opened:
+        image = b64encode(Path(__file__).with_name("photobooth-icon.png").read_bytes()).decode("ascii")
+        st.html(f"""
+            <style>
+                .st-key-photobooth_button button {{
+                    background-color: rgb(185, 28, 28);
+                    border-color: rgb(185, 28, 28);
+                    color: white;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 0.3rem;
+                }}
+                .st-key-photobooth_button button [data-testid="stMarkdownContainer"] {{
+                    flex: 0 1 auto;
+                    width: auto;
+                }}
+                .st-key-photobooth_button button p {{
+                    font-size: 1.125rem;
+                    font-weight: 800;
+                }}
+                .st-key-photobooth_button button::before {{
+                    content: "";
+                    flex: 0 0 2rem;
+                    height: 2rem;
+                    background: center / 190% auto no-repeat url("data:image/png;base64,{image}");
+                }}
+                .st-key-photobooth_button button:hover {{
+                    background-color: rgb(153, 27, 27);
+                    border-color: rgb(153, 27, 27);
+                    color: white;
+                }}
+            </style>
+        """)
+    st.button(
+        "Back to editing" if opened else "PHOTOBOOTH",
+        key="photobooth_button",
+        icon=":material/arrow_back:" if opened else None,
+        on_click=toggle_photobooth,
+        width="stretch",
+    )
 
 
 PRINT_SECONDS = 3.6
@@ -456,7 +486,7 @@ def main():
             params = effect_params(spec)
         else:
             st.caption("Uses detected points and recommended settings.")
-            params = effect_defaults(spec)
+            params = spec.defaults()
 
     points = st.session_state.points if manual else st.session_state.auto_points
     missing = missing_points(spec, points)
@@ -498,7 +528,10 @@ def main():
             if result is None:
                 st.info("Apply an effect successfully to see its technical analysis.")
             else:
-                show_analysis(image, result)
+                if selected == "gta6":
+                    st.info("GTA VI changes colors, outlines, and the background without moving facial features.")
+                else:
+                    show_analysis(image, result)
 
 
 if __name__ == "__main__":

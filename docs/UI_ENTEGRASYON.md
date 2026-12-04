@@ -40,16 +40,16 @@ Declare UI libraries in `requirements.txt`. The point picker uses Streamlit's bu
 
 | Effect | Required landmarks | Optional landmarks |
 |---|---|---|
-| Giraffe | `neck_top`, `neck_bottom` | `face_left`, `face_right` |
+| GTA VI | `chin`, `face_left`, `face_right` | `face_top`, eyes |
 | Squished Face | `face_top`, `chin`, `face_left`, `face_right` | |
 | Frog | `chin`, `face_left`, `face_right`, at least one eye | Second eye |
 | Sassy Face | `chin`, `face_left`, `face_right`, at least one eye | Second eye, `mouth` |
 
 Left and right are the image's sides. If the left eye or left face edge has a greater x coordinate than its right counterpart, swap the points and inform the user.
 
-All four effects support side profiles. Mark only the visible eye for a side profile. Either eye key is valid. The cheekbone-level edges in a profile are the front edge of the face and the edge near the ear. Frog and Sassy Face use their profile modes with one eye. Sassy Face skips the eyebrow lift in that mode. If the mouth point is absent, Sassy Face estimates it 75% of the way from eye level to the chin. Giraffe uses optional face edges to size the head region.
+All four effects support side profiles. Mark only the visible eye for a side profile. Either eye key is valid. The cheekbone-level edges in a profile are the front edge of the face and the edge near the ear. Frog and Sassy Face use their profile modes with one eye. Sassy Face skips the eyebrow lift in that mode. If the mouth point is absent, Sassy Face estimates it 75% of the way from eye level to the chin. GTA VI uses the face points to initialize the person mask and the eye points to preserve eye detail. See [GTA VI](GTA6.md).
 
-Show placement errors from `run_effect_safely`, such as an inverted neck pair, points that are too close together, or face edges too close to the centerline. Keep shared landmarks editable when an effect changes.
+Show placement errors from `run_effect_safely`, such as points that are too close together or face edges too close to the centerline. Keep shared landmarks editable when an effect changes.
 
 ## Results and analysis
 
@@ -59,7 +59,7 @@ Technical Analysis uses these functions from `analysis` for the selected effect:
 - `draw_displacement_vectors(image, result.dx, result.dy)`
 - `displacement_magnitude(result.dx, result.dy)` for a plain-English summary of how much of the picture shifted and the biggest shift
 
-Use `training_samples/` for development. The working resolution keeps landmark detection and previews responsive. Keep automatic detection tied to image loads.
+Use `sample_images/training_samples/` for development and `sample_images/validation_images/` to check unseen photos. The working resolution keeps landmark detection and previews responsive. Keep automatic detection tied to image loads.
 
 ## Slime mode and Photobooth controls
 

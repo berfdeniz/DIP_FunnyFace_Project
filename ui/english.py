@@ -2,7 +2,7 @@ from effects.registry import POINT_LABELS
 
 
 EFFECT_LABELS = {
-    "giraffe": "GIRAFFE 🦒",
+    "gta6": "GTA VI 🌴",
     "squish": "SQUISHED FACE 😖",
     "frog": "FROG 🐸",
     "sassy": "SASSY FACE 😉",
@@ -23,7 +23,10 @@ POINT_NAMES = {'face_top': 'Top of forehead (hairline)',
  'neck_bottom': 'Base of the neck (at shoulder level)',
  'mouth': 'Center of the mouth (where the lips meet)'}
 
-PARAM_LABELS = {'stretch_factor': 'Neck stretch factor',
+PARAM_LABELS = {'line_strength': 'Ink line strength',
+ 'colour_boost': 'Color boost',
+ 'background': 'Background',
+ 'logo': 'Logo',
  'strength': 'Compression strength',
  'bulge': 'Vertical stretch',
  'anchor': 'Fixed position (−1 forehead, 1 chin)',

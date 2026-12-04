@@ -52,9 +52,10 @@ def test_winking_eye_is_squeezed_and_the_other_eye_is_not():
 
 
 def test_other_brow_is_lifted():
-    result = apply_sassy(_textured(), _POINTS, wink_side="left", brow_lift=0.16)
+    result = apply_sassy(_textured(), _POINTS, wink_side="left", brow_lift=0.10)
     brow_y = int(170 - 0.32 * _D)
-    assert result.dy[brow_y, 185] > 0.15 * _D
+    assert result.dy[brow_y, 185] > 0.09 * _D
+    assert abs(result.dy[170, 185]) < 0.5
     assert abs(result.dy[brow_y, 115]) < 1.0
 
 
@@ -159,3 +160,9 @@ def test_sassy_needs_at_least_one_eye():
     points = {k: v for k, v in _PROFILE.items() if k != "right_eye"}
     result, error = run_effect_safely(apply_sassy, _textured(), points)
     assert result is None and "göz" in error
+
+
+def test_squint_leaves_the_brow_of_the_winking_eye_in_place():
+    result = apply_sassy(_textured(), _POINTS, wink_side="left", squint=0.45, brow_lift=0.0)
+    brow_y = int(170 - 0.32 * _D)
+    assert abs(result.dy[brow_y, 115]) < 0.5
