@@ -1,4 +1,4 @@
-opencv-python==4.11.0.86
+opencv-python-headless==4.11.0.86
 numpy
 pytest
 streamlit==1.68.0
